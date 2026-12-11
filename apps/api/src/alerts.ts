@@ -39,15 +39,18 @@ export class AlertsService implements OnModuleDestroy {
     try {
       const now = new Date();
       const rows = await this.database.bulletin.findMany({
-        where: { canton, startsAt: { lte: now }, endsAt: { gt: now } },
+        where: { canton, cancelledAt: null, startsAt: { lte: now }, endsAt: { gt: now } },
         orderBy: { endsAt: 'asc' },
       });
       return {
         status: 'manual',
-        bulletins: rows.map(row => ({
-          ...row, hazard: row.hazard as Hazard, startsAt: row.startsAt.toISOString(),
-          endsAt: row.endsAt.toISOString(), checkedAt: row.checkedAt.toISOString(),
-        })),
+        bulletins: rows.map(row => {
+          const { cancelledAt: _cancelledAt, cancellationReason: _cancellationReason, ...bulletin } = row;
+          return {
+            ...bulletin, hazard: row.hazard as Hazard, startsAt: row.startsAt.toISOString(),
+            endsAt: row.endsAt.toISOString(), checkedAt: row.checkedAt.toISOString(),
+          };
+        }),
       };
     } catch {
       return unavailable;

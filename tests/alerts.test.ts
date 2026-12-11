@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Bulletin } from '../packages/contracts/index';
 import { isKnownCanton, validateBulletin } from '../apps/api/src/alerts';
+import { parseBulletinImport } from '../apps/api/src/import-alerts';
 
 const validBulletin: Bulletin = {
   id: 'test-bulletin',
@@ -151,5 +152,32 @@ test('rechaza URLs oficiales que contienen credenciales', () => {
   assert.throws(() => validate({
     url: 'https://usuario:clave@servicios.inamhi.gob.ec/alertas/',
   }));
+});
+
+test('acepta una acción de cancelación con motivo opcional', () => {
+  assert.deepEqual(parseBulletinImport([
+    { action: 'cancel', id: 'test-bulletin', reason: 'Retirado por la fuente oficial' },
+    { action: 'cancel', id: 'another-bulletin' },
+  ]), [
+    { action: 'cancel', id: 'test-bulletin', reason: 'Retirado por la fuente oficial' },
+    { action: 'cancel', id: 'another-bulletin' },
+  ]);
+});
+
+test('rechaza cancelaciones sin ID o con motivo inválido', () => {
+  for (const item of [
+    { action: 'cancel', id: '' },
+    { action: 'cancel', id: 'test-bulletin', reason: '   ' },
+    { action: 'cancel', id: 'test-bulletin', reason: 42 },
+  ]) {
+    assert.throws(() => parseBulletinImport([item]));
+  }
+});
+
+test('rechaza IDs repetidos entre boletines y cancelaciones del mismo archivo', () => {
+  assert.throws(() => parseBulletinImport([
+    validBulletin,
+    { action: 'cancel', id: validBulletin.id },
+  ]));
 });
 

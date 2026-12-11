@@ -1,10 +1,10 @@
-# Registro de boletines
+# Registro y administración de boletines
 
-## Retirar un boletín que ya comenzó
+Un integrante contrasta cada aviso con el [INAMHI](https://servicios.inamhi.gob.ec/alertas/) o con [Gestión de Riesgos](https://www.gestionderiesgos.gob.ec/mapa-de-monitoreo-de-amenaza-de-inundaciones-bajo-pronostico-de-precipitaciones/). Comprueba la zona, vigencia y procedencia con otra persona y copia el enlace al documento concreto. Los avisos oficiales se ingresan manualmente; no son datos meteorológicos de Open-Meteo ni predicciones propias de inundación o socavón.
 
-Para retirar un boletín activo antes de su fin previsto, vuelve a importar una entrada con el mismo `id` del boletín original. Conserva el resto de sus datos y cambia `endsAt` a la hora efectiva del retiro, usando formato ISO con zona horaria. `endsAt` debe ser posterior a `startsAt` y no posterior al momento de importar el archivo. Actualiza también `checkedAt` con la hora de revisión.
+## Importación y actualización
 
-Este ejemplo es ilustrativo. Sustituye los datos y las fechas por los del boletín original y la hora efectiva del retiro antes de importarlo. En este caso, el fin previsto era las 18:00 y se adelanta a las 16:00.
+Guarda una lista JSON en `apps/api/bulletins.local.json`. Cada boletín conserva el formato actual:
 
 ```json
 [
@@ -16,38 +16,47 @@ Este ejemplo es ilustrativo. Sustituye los datos y las fechas por los del bolet�
     "source": "INAMHI",
     "url": "https://servicios.inamhi.gob.ec/alertas/",
     "startsAt": "2025-01-01T15:00:00-05:00",
-    "endsAt": "2025-01-01T16:00:00-05:00",
-    "checkedAt": "2025-01-01T16:00:00-05:00"
+    "endsAt": "2025-01-01T18:00:00-05:00",
+    "checkedAt": "2025-01-01T14:50:00-05:00"
   }
 ]
 ```
 
-Importa el archivo con el procedimiento existente: `npm run alerts:import -- bulletins.local.json`. El `upsert` usa el `id` como clave y actualiza la fila existente en PostgreSQL; no la elimina. La consulta de alertas activas deja de devolverla cuando `endsAt` ya no es posterior al momento de consulta. Omitir el boletín del JSON no lo retira: la fila queda sin cambios.
+Las fechas del ejemplo son ilustrativas; sustituye los datos por los del aviso real. Las fechas deben incluir zona horaria, `startsAt` debe ser anterior a `endsAt`, y `checkedAt` no puede estar en el futuro. Se aceptan `rain`, `flood` y `sinkhole`, cantones del catálogo de `GET /locations` y URLs HTTPS bajo `gob.ec`. La revisión humana debe confirmar que el enlace corresponde al boletín.
 
-Este procedimiento solo permite retirar boletines que ya comenzaron. No sirve para cancelar uno cuya hora de inicio todavía no llega, porque `endsAt` debe continuar siendo posterior a `startsAt`. Adelantar `endsAt` sobrescribe el fin previsto anterior; el sistema no conserva ese valor ni guarda un historial de cambios.
+Desde la raíz ejecuta `npm run alerts:import -- bulletins.local.json`. La ruta se resuelve desde `apps/api`; el archivo local está excluido de Git. Usa un ID estable por aviso y cantón. Si el mismo aviso cubre varios cantones, registra una fila por cantón con IDs distintos.
 
-Un integrante contrasta cada aviso con el [INAMHI](https://servicios.inamhi.gob.ec/alertas/) o con [Gestión de Riesgos](https://www.gestionderiesgos.gob.ec/mapa-de-monitoreo-de-amenaza-de-inundaciones-bajo-pronostico-de-precipitaciones/). Comprueba la zona, vigencia y procedencia con otra persona. Copia el enlace al documento concreto. Los avisos se cargan mediante un comando local con acceso a PostgreSQL.
+La importación es transaccional. Un ID nuevo crea un boletín y un evento inicial de historial. Reimportar el mismo ID actualiza esa fila; se registra un evento de actualización solo si cambió algún dato. Reimportar los mismos datos no genera otro evento. Los campos de cancelación se conservan al actualizar un boletín cancelado. Omitir un ID del JSON no modifica ni elimina la fila.
 
-Guarda una lista JSON en `apps/api/bulletins.local.json`. Este ejemplo de formato está vencido y sirve para probar el filtrado en una base de desarrollo.
+## Cancelar un boletín
+
+Para cancelar un boletín programado o vigente, usa una entrada de cancelación con su ID estable. Los boletines vencidos no se cancelan: conservan su estado de vencidos por fin natural de vigencia. El motivo de cancelación es opcional:
 
 ```json
 [
   {
-    "id": "example-expired-0101",
-    "canton": "0101",
-    "title": "Ejemplo vencido de lluvia intensa",
-    "hazard": "rain",
-    "source": "Ejemplo de formato",
-    "url": "https://servicios.inamhi.gob.ec/alertas/",
-    "startsAt": "2020-01-01T15:00:00-05:00",
-    "endsAt": "2020-01-01T18:00:00-05:00",
-    "checkedAt": "2020-01-01T14:50:00-05:00"
+    "action": "cancel",
+    "id": "example-rain-0101",
+    "reason": "Aviso retirado por la fuente oficial"
   }
 ]
 ```
 
-Desde la raíz del proyecto usa `npm run alerts:import -- bulletins.local.json`. La ruta se resuelve dentro de `apps/api`. El archivo queda excluido de Git. Usa un ID estable por aviso y cantón. Si un mismo aviso abarca dos cantones, incluye una fila por cantón con IDs distintos.
+Guarda la lista en el JSON local y ejecuta el mismo comando: `npm run alerts:import -- bulletins.local.json`. El importador registra la hora de cancelación, conserva `startsAt` y `endsAt`, guarda el motivo cuando se proporciona y agrega un evento con los valores anteriores y nuevos dentro de la misma transacción. La fila no se elimina. Una segunda cancelación del mismo ID se rechaza y no crea un evento adicional.
 
-El importador valida toda la lista antes de escribir y usa una transacción. Acepta los tipos `rain`, `flood` y `sinkhole`, una URL HTTPS bajo `gob.ec`, fechas con zona horaria y un código de cuatro dígitos presente en `GET /locations`. La revisión humana determina si el enlace corresponde al aviso. Reimportar un ID actualiza esa fila. Omitir un ID del archivo conserva su registro anterior.
+Un boletín cancelado no vuelve a mostrarse como activo. Una reimportación ordinaria puede actualizar sus datos, pero no lo reactiva ni borra la fecha o el motivo de cancelación. Para cancelar un boletín todavía no iniciado también se usa esta operación; no se cambia `endsAt` para representar una cancelación.
 
-Consulta `GET /alerts?cantonId=0101`. La API devuelve los boletines cuya fecha de inicio ya llegó y cuya fecha de fin es posterior a la consulta. El estado `manual` indica acceso al registro local y `unavailable` indica que no se pudo consultarlo. Con la app abierta, el botón Actualizar solicita una nueva lectura.
+## Estados y consultas
+
+El estado se deriva de las fechas y de `cancelledAt`, no de una etiqueta editable:
+
+- **Programado:** no está cancelado y `startsAt` está en el futuro.
+- **Vigente:** no está cancelado, `startsAt` ya llegó y `endsAt` aún no llegó.
+- **Vencido:** no está cancelado y `endsAt` ya llegó.
+- **Cancelado:** `cancelledAt` tiene valor, sin importar sus fechas originales.
+
+`GET /alerts?cantonId=0101` devuelve solo boletines vigentes. Excluye cancelados, programados y vencidos. El historial almacena eventos `CREATE`, `UPDATE` y `CANCEL`, con instante de operación y snapshots JSON anterior/nuevo cuando correspondan. Repetir una importación idéntica no añade un evento. No se eliminan eventos al actualizar el boletín.
+
+El estado `manual` de la respuesta indica que la API pudo consultar el registro local; no significa que haya una alerta activa. `unavailable` indica que el registro no se pudo consultar. La ausencia de boletines no confirma que no exista riesgo: revisa también las fuentes oficiales. Con la app abierta, el botón Actualizar solicita una nueva lectura.
+
+La migración nueva debe aplicarse en cada base antes de usar esta versión de la API. En CI, el workflow ejecuta `npm run db:migrate` contra su PostgreSQL de pruebas. Para una base local configurada, ejecuta el mismo comando después de establecer `DATABASE_URL`; no uses una base de producción para pruebas.
