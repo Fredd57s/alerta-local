@@ -1,22 +1,57 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Image, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Speech from 'expo-speech';
-import { ExpoSpeechRecognitionModule as recognition, useSpeechRecognitionEvent } from 'expo-speech-recognition';
+import {
+  ExpoSpeechRecognitionModule as recognition,
+  useSpeechRecognitionEvent,
+  type ExpoSpeechRecognitionErrorCode,
+} from 'expo-speech-recognition';
 import { answerQuestion } from '../../src/assistant';
 import { useData } from '../../src/state';
 import { Action, colors, Icon, s, Screen } from '../../src/ui';
 import { placeKey } from '../../src/weather';
 
-const suggestions = ['¿Lloverá hoy?', '¿Qué hago ante un socavón?', '¿Qué llevo en la mochila?'];
+const suggestions = [
+  '¿Lloverá hoy?',
+  '¿Lloverá a las 4 de la tarde?',
+  '¿Qué hago ante un socavón?',
+  '¿Qué llevo en la mochila?',
+];
+
+const speechLocales = ['es-EC', 'es-419', 'es-ES'];
+const speechContext = [
+  'aguacero', 'garúa', 'llovizna', 'socavón', 'inundación',
+  'INAMHI', 'boletines', 'mochila', 'ECU 911', 'Cuenca',
+];
+
+function speechErrorMessage(code: ExpoSpeechRecognitionErrorCode) {
+  if (code === 'no-speech' || code === 'speech-timeout') {
+    return 'No escuché ninguna pregunta. Intenta de nuevo o escríbela.';
+  }
+  if (code === 'not-allowed' || code === 'service-not-allowed') {
+    return 'Micrófono sin permiso o servicio de voz no disponible. Puedes escribir tu pregunta.';
+  }
+  if (code === 'network') {
+    return 'El reconocimiento de voz requiere conexión o idioma descargado. Puedes escribir tu pregunta.';
+  }
+  if (code === 'audio-capture') {
+    return 'No se pudo acceder al micrófono. Intenta de nuevo o escribe tu pregunta.';
+  }
+  if (code === 'busy') {
+    return 'El reconocimiento de voz está ocupado. Intenta en un momento.';
+  }
+  return 'No pude escucharte. Intenta de nuevo o escribe tu pregunta.';
+}
 
 function Wave({ active }: { active: boolean }) {
   const pulse = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (!active) { pulse.setValue(1); return; }
+    const native = Platform.OS !== 'web';
     const animation = Animated.loop(Animated.sequence([
-      Animated.timing(pulse, { toValue: 0.35, duration: 320, useNativeDriver: false }),
-      Animated.timing(pulse, { toValue: 1, duration: 320, useNativeDriver: false }),
+      Animated.timing(pulse, { toValue: 0.35, duration: 320, useNativeDriver: native }),
+      Animated.timing(pulse, { toValue: 1, duration: 320, useNativeDriver: native }),
     ]));
     animation.start();
     return () => animation.stop();
@@ -40,10 +75,12 @@ function Conversation() {
   const { forecast, simulation, status, now } = useData();
   const [question, setQuestion] = useState(simulation ? '¿Lloverá esta tarde?' : '');
   const [draft, setDraft] = useState('');
+  const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const active = useRef(false);
+  const localeIndex = useRef(0);
   const input = useRef<TextInput>(null);
 
   function resolve(text: string) {
@@ -56,19 +93,33 @@ function Conversation() {
     setError('');
     Speech.stop();
     Speech.speak(text, {
-      language: 'es-EC', onStart: () => setSpeaking(true), onDone: () => setSpeaking(false),
+      language: speechLocales[localeIndex.current] || 'es-EC',
+      onStart: () => setSpeaking(true),
+      onDone: () => setSpeaking(false),
       onStopped: () => setSpeaking(false),
       onError: () => { setSpeaking(false); setError('Lectura de voz no disponible.'); },
     });
   }
 
   function submit(text: string, byVoice = false) {
-    if (!text.trim()) return;
-    setQuestion(text.trim());
+    const clean = text.trim();
+    if (!clean) return;
+    Keyboard.dismiss();
+    setQuestion(clean);
     setDraft('');
+    setTranscript('');
     setError('');
-    if (byVoice) readAloud(resolve(text).text);
+    if (byVoice) readAloud(resolve(clean).text);
     else Speech.stop();
+  }
+
+  function startRecognition() {
+    recognition.start({
+      lang: speechLocales[localeIndex.current],
+      interimResults: true,
+      continuous: false,
+      contextualStrings: speechContext,
+    });
   }
 
   useFocusEffect(useCallback(() => {
@@ -79,30 +130,59 @@ function Conversation() {
       try { recognition.abort(); } catch { /* Optional browser capability. */ }
       setListening(false);
       setSpeaking(false);
+      setTranscript('');
     };
   }, []));
 
-  useSpeechRecognitionEvent('start', () => setListening(true));
-  useSpeechRecognitionEvent('end', () => setListening(false));
+  useSpeechRecognitionEvent('start', () => {
+    setListening(true);
+    setTranscript('');
+  });
+  useSpeechRecognitionEvent('end', () => {
+    setListening(false);
+    setTranscript('');
+  });
   useSpeechRecognitionEvent('result', event => {
-    if (active.current && event.isFinal && event.results[0]) submit(event.results[0].transcript, true);
+    if (!active.current) return;
+    const spoken = event.results[0]?.transcript?.trim();
+    if (!spoken) return;
+    if (event.isFinal) submit(spoken, true);
+    else setTranscript(spoken);
+  });
+  useSpeechRecognitionEvent('nomatch', () => {
+    setListening(false);
+    setTranscript('');
+    if (active.current) setError('No pude entender la pregunta. Intenta de nuevo o escríbela.');
   });
   useSpeechRecognitionEvent('error', event => {
     setListening(false);
-    if (active.current && event.error !== 'aborted') setError('No pude escucharte. Intenta de nuevo o escribe tu pregunta.');
+    setTranscript('');
+    if (!active.current || event.error === 'aborted') return;
+    if (event.error === 'language-not-supported' && localeIndex.current < speechLocales.length - 1) {
+      localeIndex.current += 1;
+      try {
+        startRecognition();
+        return;
+      } catch {
+        // Fall through to user-facing message.
+      }
+    }
+    setError(speechErrorMessage(event.error));
   });
 
   async function toggleMic() {
     setError('');
     try {
       if (listening) { recognition.stop(); return; }
+      Keyboard.dismiss();
       await Speech.stop();
       if (!recognition.isRecognitionAvailable()) throw new Error('Unavailable');
       const permission = await recognition.requestPermissionsAsync();
       if (!permission.granted) { setError('Micrófono sin permiso. Puedes escribir tu pregunta.'); return; }
-      if (active.current) recognition.start({ lang: 'es-EC', interimResults: false, continuous: false });
+      if (active.current) startRecognition();
     } catch {
       setListening(false);
+      setTranscript('');
       setError('Voz no disponible en este dispositivo. Escribe tu pregunta.');
     }
   }
@@ -112,6 +192,8 @@ function Conversation() {
     if (answer.action === 'forecast') router.navigate('/');
     if (answer.action === 'guide') router.navigate({ pathname: '/prevention', params: { hazard: answer.hazard || 'rain' } });
   }
+
+  const canSend = !!draft.trim();
 
   return <View style={[s.body, { paddingTop: 0 }]}>
     <Image source={require('../../assets/cloud.png')} style={styles.cloud} resizeMode="contain" />
@@ -134,13 +216,16 @@ function Conversation() {
       <Pressable accessibilityRole="button" accessibilityLabel="Escribir pregunta" style={styles.keyboard}
         onPress={() => input.current?.focus()}><Icon name="keypad-outline" color={colors.white} /></Pressable>
     </View>
-    <Text style={[s.text, { textAlign: 'center' }]}>{listening ? 'Escuchando…' : 'Toca para hablar'}</Text>
-    {!!error && <Text style={[s.small, { color: colors.amber }]}>{error}</Text>}
+    <Text accessibilityLiveRegion="polite" style={[s.text, { textAlign: 'center' }]}>
+      {listening && transcript ? '«' + transcript + '»' : listening ? 'Escuchando…' : 'Toca para hablar'}
+    </Text>
+    {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.small, { color: colors.amber }]}>{error}</Text>}
     <View style={s.row}>
       <TextInput ref={input} style={[s.input, { flex: 1 }]} value={draft} onChangeText={setDraft} returnKeyType="send"
         onSubmitEditing={() => submit(draft)} placeholder="Escribe tu pregunta" maxLength={240}
         accessibilityLabel="Pregunta" placeholderTextColor={colors.muted} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Enviar" onPress={() => submit(draft)} style={styles.send}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Enviar" accessibilityState={{ disabled: !canSend }}
+        disabled={!canSend} onPress={() => submit(draft)} style={[styles.send, !canSend && { opacity: 0.45 }]}>
         <Icon name="send" color={colors.dark} size={20} />
       </Pressable>
     </View>

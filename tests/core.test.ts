@@ -59,6 +59,46 @@ test('una pregunta sobre inundación no se responde con la probabilidad de lluvi
   const ask = (text: string) => answerQuestion(text, data, true, data.fetchedAt);
   assert.equal(ask('¿Qué hago si se inunda mi calle?').hazard, 'flood');
   assert.equal(ask('¿Habrá inundaciones?').action, 'alerts');
+  assert.equal(ask('¿Se va a inundar mi barrio?').action, 'alerts');
+  assert.equal(ask('¿Se va a desbordar el río?').action, 'alerts');
   assert.equal(ask('¿Qué hago ante un socavón?').hazard, 'sinkhole');
   assert.equal(ask('¿Hay alertas?').action, 'alerts');
+});
+
+test('el asistente responde consultas por hora exacta, relativa y frases de mañana', () => {
+  const data = simulatedForecast();
+  const ask = (text: string) => answerQuestion(text, data, true, data.fetchedAt);
+
+  assert.match(ask('¿Lloverá a las 16:00?').text, /Simulación\. A las 16:00 hay un 70 %.*6\.2 mm/);
+  assert.match(ask('¿Lloverá a las 16h30?').text, /16:00.*70 %/);
+  assert.match(ask('¿Lloverá a las 4 de la tarde?').text, /16:00.*70 %/);
+  assert.match(ask('¿Lloverá a las 4 p.m.?').text, /16:00.*70 %/);
+  assert.match(ask('¿Lloverá a las cuatro de la tarde?').text, /16:00.*70 %/);
+  assert.match(ask('¿Lloverá tipo 5 de la tarde?').text, /17:00.*60 %/);
+  assert.match(ask('¿Lloverá a las 4?').text, /16:00.*70 %/);
+  assert.match(ask('¿Lloverá en 2 horas?').text, /17:00.*60 %/);
+  assert.match(ask('¿Está lloviendo ahorita?').text, /15:00.*40 %/);
+  assert.match(ask('¿Lloverá al mediodía?').text, /Mañana a las 12:00.*40 %/);
+  assert.match(ask('¿Lloverá a medianoche?').text, /Mañana a las 00:00 no se prevé lluvia \(0 %/);
+  assert.match(ask('¿Lloverá mañana por la mañana?').text, /Mañana a las 09:00.*30 %/);
+  assert.match(ask('¿Lloverá mañana a las 9?').text, /Mañana a las 09:00.*30 %/);
+  assert.match(ask('¿Lloverá hoy a las 10 de la mañana?').text, /No hay pronóstico disponible/);
+  assert.match(ask('¿Lloverá a las 25:00?').text, /No reconocí esa hora/);
+
+  const withGap = { ...data, hours: data.hours.map((hour, index) => index === 2 ? { ...hour, probability: null } : hour) };
+  assert.match(answerQuestion('¿Lloverá a las 17:00?', withGap, false, data.fetchedAt).text, /No hay datos de probabilidad para las 17:00/);
+});
+
+test('el asistente reconoce variantes del español ecuatoriano', () => {
+  const data = simulatedForecast();
+  const ask = (text: string) => answerQuestion(text, data, true, data.fetchedAt);
+
+  assert.match(ask('¿Va a caer aguacero esta tarde?').text, /16:00.*70 %/);
+  assert.match(ask('¿Necesito paraguas a las 5 de la tarde?').text, /17:00.*60 %/);
+  assert.match(ask('¿Habrá garúa mañana a las 7 de la mañana?').text, /Mañana a las 07:00.*20 %/);
+  assert.equal(ask('¿Hay boletines del INAMHI?').action, 'alerts');
+  assert.equal(ask('Hubo un deslave en la vía').hazard, 'sinkhole');
+  assert.equal(ask('Se creció la quebrada cerca de mi casa').hazard, 'flood');
+  assert.match(ask('¿Qué pongo en la maleta de emergencia?').text, /Agua potable/);
+  assert.match(ask('¿Cómo llamo al ECU 911?').text, /9-1-1/);
 });
