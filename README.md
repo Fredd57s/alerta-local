@@ -32,6 +32,12 @@ Si aparece `NDK not configured`, abre **SDK Manager → SDK Tools → Show Packa
 - El emulador accede a la API por `http://10.0.2.2:3000`. Para probar con un Android físico conectado por USB, activa la depuración, ejecuta `adb reverse tcp:3000 tcp:3000` y crea `apps/mobile/.env` con `EXPO_PUBLIC_API_URL=http://127.0.0.1:3000`. Reinicia Metro. Quita esa variable al volver al emulador o al navegador. Para un servidor publicado usa una URL HTTPS.
 - Concede los permisos al solicitar ubicación o voz. La disponibilidad del reconocimiento depende del servicio de voz y del idioma del dispositivo. El teclado permite probar las mismas preguntas. [Configuración de Expo para Android](https://docs.expo.dev/workflow/android-studio-emulator/)
 
+### Usar el APK de desarrollo ya compilado
+
+Si recibiste `alerta-local-dev-x86_64.apk` junto al proyecto, inicia un emulador **x86_64** en Android Studio y arrastra el APK a su ventana para instalarlo. Desde la raíz del repositorio, tras instalar las dependencias, ejecuta `npm run api` y, en otra terminal, `npm run mobile`. Pulsa **a** en la terminal de Expo. El APK de desarrollo necesita Metro para cargar el código. Para un teléfono ARM64 compila con `npm run android` y el dispositivo conectado.
+
+En Windows se verificó la compilación x86_64 con NDK 28.2.13676358. Si Ninja informa `Filename longer than 260 characters`, clona el repositorio en una ruta corta como `C:\dev\al` y ejecuta allí `npm ci` y `npm run android`. Las carpetas generadas contienen rutas absolutas, así que usa una copia limpia del repositorio.
+
 ## Base de datos y boletines
 
 Para usar el registro de boletines, inicia Docker Desktop y ejecuta desde la raíz en PowerShell:
