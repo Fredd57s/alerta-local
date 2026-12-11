@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Alerta Local",
+    "slug": "alerta-local",
+    "scheme": "alertalocal",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#03182c",
+    "android": {
+      "package": "ec.alertalocal.app",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "RECORD_AUDIO"
+      ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Utiliza tu ubicación al consultar el pronóstico."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Usa el micrófono para hacer preguntas.",
+          "speechRecognitionPermission": "Convierte tu voz en texto para consultar el pronóstico."
+        }
+      ]
+    ],
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/icon.png"
+    }
+  }
+}

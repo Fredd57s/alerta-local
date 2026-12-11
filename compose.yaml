@@ -1,0 +1,19 @@
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: alerta
+      POSTGRES_PASSWORD: alerta_local_dev
+      POSTGRES_DB: alerta_local
+    ports:
+      - "127.0.0.1:5438:5432"
+    volumes:
+      - alerta_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alerta -d alerta_local"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  alerta_data:

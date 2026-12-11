@@ -1,0 +1,28 @@
+{
+  "name": "alerta-local",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13 <23"
+  },
+  "scripts": {
+    "postinstall": "npm ci --prefix apps/api && npm ci --prefix apps/mobile",
+    "api": "npm run dev --prefix apps/api",
+    "android": "npm run android --prefix apps/mobile",
+    "mobile": "npm run start --prefix apps/mobile",
+    "web": "npm run web --prefix apps/mobile",
+    "build:api": "npm run build --prefix apps/api",
+    "build:web": "npm run export:web --prefix apps/mobile",
+    "db:generate": "npm run generate --prefix apps/api",
+    "db:migrate": "npm run migrate --prefix apps/api",
+    "alerts:import": "npm run import-alerts --prefix apps/api --",
+    "typecheck": "npm run typecheck --prefix apps/api && npm run typecheck --prefix apps/mobile",
+    "test": "tsx --test tests/*.test.ts",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.2"
+  }
+}

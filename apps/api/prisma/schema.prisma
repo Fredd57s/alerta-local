@@ -1,0 +1,22 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Bulletin {
+  id        String   @id
+  canton    String
+  title     String
+  hazard    String
+  source    String
+  url       String
+  startsAt  DateTime @db.Timestamptz(3)
+  endsAt    DateTime @db.Timestamptz(3)
+  checkedAt DateTime @db.Timestamptz(3)
+
+  @@index([canton, endsAt])
+}
