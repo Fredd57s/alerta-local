@@ -99,6 +99,28 @@ test('rechaza una vigencia invertida o de duración cero', () => {
   assert.throws(() => validate({ endsAt: validBulletin.startsAt }));
 });
 
+test('acepta adelantar endsAt para retirar un boletín iniciado', () => {
+  const startsAt = '2020-01-01T09:00:00Z';
+  const originalEndsAt = '2020-01-01T10:00:00Z';
+  const retirementTime = '2020-01-01T09:30:00Z';
+  const originalBulletin: Bulletin = {
+    id: 'retired-bulletin',
+    canton: '0101',
+    title: 'Aviso de lluvia intensa',
+    hazard: 'rain',
+    source: 'INAMHI',
+    url: 'https://servicios.inamhi.gob.ec/alertas/',
+    startsAt,
+    endsAt: originalEndsAt,
+    checkedAt: retirementTime,
+  };
+  const retiredBulletin = { ...originalBulletin, endsAt: retirementTime };
+
+  assert.ok(Date.parse(startsAt) < Date.parse(retirementTime));
+  assert.ok(Date.parse(retirementTime) < Date.parse(originalEndsAt));
+  assert.deepEqual(validateBulletin(retiredBulletin), retiredBulletin);
+});
+
 test('rechaza una fecha de revisión futura calculada desde el reloj actual', () => {
   const future = new Date(Date.now() + 60_000).toISOString();
   assert.throws(() => validate({ checkedAt: future }));
