@@ -7,6 +7,7 @@
     "build": "tsc",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
+    "test:http": "tsc && node --test test/http.test.cjs",
     "generate": "prisma generate",
     "migrate": "prisma migrate deploy",
     "import-alerts": "tsx src/import-alerts.ts",

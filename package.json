@@ -17,7 +17,7 @@
     "db:migrate": "npm run migrate --prefix apps/api",
     "alerts:import": "npm run import-alerts --prefix apps/api --",
     "typecheck": "npm run typecheck --prefix apps/api && npm run typecheck --prefix apps/mobile",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test tests/*.test.ts && npm run test:http --prefix apps/api",
     "check": "npm run typecheck && npm test"
   },
   "devDependencies": {

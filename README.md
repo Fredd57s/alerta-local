@@ -54,6 +54,8 @@ Los boletines se revisan e importan manualmente. La tabla comienza vacía. El c�
 
 ## Estructura y pruebas
 
+La [guía del backend](docs/backend.md) incluye consultas de ejemplo por GPS y cantón, fuentes del catálogo, unidades, caché y errores HTTP.
+
 | Ruta | Responsabilidad |
 | --- | --- |
 | `apps/mobile/app` | Expo Router, navegación, ubicación, Inicio, Alertas, Prevención y Asistente |
@@ -62,6 +64,7 @@ Los boletines se revisan e importan manualmente. La tabla comienza vacía. El c�
 | `apps/api/prisma` | Esquema y migraciones de PostgreSQL |
 | `packages/contracts/index.d.ts` | Tipos compartidos por el servidor y el móvil |
 | `tests` | Pruebas del pronóstico, boletines, catálogo y asistente |
+| `apps/api/test` | Pruebas HTTP de NestJS y del contrato publicado en Swagger |
 
 - `npm run check` valida TypeScript y ejecuta las pruebas.
 - `npm run build:api` compila el servidor. `npm run build:web` genera la vista web en `apps/mobile/dist`.
