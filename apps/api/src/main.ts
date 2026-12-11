@@ -1,15 +1,20 @@
 import 'reflect-metadata';
 import 'dotenv/config';
-import { BadRequestException, Controller, Get, Module, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Module, Post, Query, Req } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ApiQuery, DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ForecastService } from './forecast';
 import { AlertsService } from './alerts';
+import { AssistantService } from './assistant';
 import { findPlaces } from './locations';
 
 @Controller()
 class AppController {
-  constructor(private readonly weather: ForecastService, private readonly alerts: AlertsService) {}
+  constructor(
+    private readonly weather: ForecastService,
+    private readonly alerts: AlertsService,
+    private readonly assistant: AssistantService,
+  ) {}
 
   @Get('health')
   health() { return { status: 'ok' }; }
@@ -31,9 +36,14 @@ class AppController {
   @Get('alerts')
   @ApiQuery({ name: 'cantonId', example: '0101' })
   notices(@Query('cantonId') cantonId: string) { return this.alerts.get(cantonId); }
+
+  @Post('assistant')
+  ask(@Body() body: unknown, @Req() req: { ip?: string }) {
+    return this.assistant.ask(body, req.ip || 'local');
+  }
 }
 
-@Module({ controllers: [AppController], providers: [ForecastService, AlertsService] })
+@Module({ controllers: [AppController], providers: [ForecastService, AlertsService, AssistantService] })
 class AppModule {}
 
 async function bootstrap() {

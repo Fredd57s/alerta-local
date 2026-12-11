@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Image, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Speech from 'expo-speech';
 import {
@@ -7,7 +7,9 @@ import {
   useSpeechRecognitionEvent,
   type ExpoSpeechRecognitionErrorCode,
 } from 'expo-speech-recognition';
-import { answerQuestion } from '../../src/assistant';
+import type { AssistantTurn } from '@alerta/contracts';
+import { askAssistant } from '../../src/api';
+import { answerQuestion, type Answer } from '../../src/assistant';
 import { useData } from '../../src/state';
 import { Action, colors, Icon, s, Screen } from '../../src/ui';
 import { placeKey } from '../../src/weather';
@@ -72,8 +74,12 @@ export default function Assistant() {
 }
 
 function Conversation() {
-  const { forecast, simulation, status, now } = useData();
+  const { place, forecast, simulation, status, now } = useData();
   const [question, setQuestion] = useState(simulation ? '¿Lloverá esta tarde?' : '');
+  const [answer, setAnswer] = useState<Answer | null>(() =>
+    simulation ? answerQuestion('¿Lloverá esta tarde?', forecast, true, forecast ? forecast.fetchedAt : now) : null
+  );
+  const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState('');
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
@@ -81,13 +87,15 @@ function Conversation() {
   const [speaking, setSpeaking] = useState(false);
   const active = useRef(false);
   const localeIndex = useRef(0);
+  const requestId = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const historyRef = useRef<AssistantTurn[]>([]);
   const input = useRef<TextInput>(null);
 
-  function resolve(text: string) {
+  function resolveLocal(text: string) {
     return answerQuestion(text, simulation || status === 'live' ? forecast : null, simulation,
       simulation && forecast ? forecast.fetchedAt : now);
   }
-  const answer = resolve(question);
 
   function readAloud(text: string) {
     setError('');
@@ -101,16 +109,43 @@ function Conversation() {
     });
   }
 
-  function submit(text: string, byVoice = false) {
+  async function submit(text: string, byVoice = false) {
     const clean = text.trim();
     if (!clean) return;
     Keyboard.dismiss();
+    Speech.stop();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const id = ++requestId.current;
     setQuestion(clean);
+    setAnswer(null);
     setDraft('');
     setTranscript('');
     setError('');
-    if (byVoice) readAloud(resolve(clean).text);
-    else Speech.stop();
+    setLoading(true);
+
+    let result: Answer | null = null;
+    try {
+      const response = await askAssistant({
+        question: clean,
+        latitude: Number(place.latitude.toFixed(3)),
+        longitude: Number(place.longitude.toFixed(3)),
+        canton: place.canton,
+        simulation,
+        history: historyRef.current,
+      }, controller.signal);
+      if (response.status === 'ai') result = response.answer;
+    } catch {
+      // Fall back to deterministic local rules when offline or AI is unavailable.
+    }
+
+    if (!active.current || id !== requestId.current) return;
+    const finalAnswer = result ?? resolveLocal(clean);
+    historyRef.current = [...historyRef.current.slice(-2), { question: clean, answer: finalAnswer.text }];
+    setAnswer(finalAnswer);
+    setLoading(false);
+    if (byVoice) readAloud(finalAnswer.text);
   }
 
   function startRecognition() {
@@ -122,12 +157,20 @@ function Conversation() {
     });
   }
 
+  useEffect(() => () => {
+    abortRef.current?.abort();
+  }, []);
+
   useFocusEffect(useCallback(() => {
     active.current = true;
     return () => {
       active.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      requestId.current += 1;
       Speech.stop();
       try { recognition.abort(); } catch { /* Optional browser capability. */ }
+      setLoading(false);
       setListening(false);
       setSpeaking(false);
       setTranscript('');
@@ -146,7 +189,7 @@ function Conversation() {
     if (!active.current) return;
     const spoken = event.results[0]?.transcript?.trim();
     if (!spoken) return;
-    if (event.isFinal) submit(spoken, true);
+    if (event.isFinal) void submit(spoken, true);
     else setTranscript(spoken);
   });
   useSpeechRecognitionEvent('nomatch', () => {
@@ -188,6 +231,7 @@ function Conversation() {
   }
 
   function openResult() {
+    if (!answer) return;
     if (answer.action === 'alerts') router.navigate('/alerts');
     if (answer.action === 'forecast') router.navigate('/');
     if (answer.action === 'guide') router.navigate({ pathname: '/prevention', params: { hazard: answer.hazard || 'rain' } });
@@ -199,13 +243,18 @@ function Conversation() {
     <Image source={require('../../assets/cloud.png')} style={styles.cloud} resizeMode="contain" />
     {question ? <>
       <Text style={[s.text, styles.question]}>{question}</Text>
-      <Text accessibilityLiveRegion="polite" style={[s.text, styles.answer]}>{answer.text}</Text>
-      <View style={{ alignSelf: 'center' }}>
-        <Action label={speaking ? 'Detener' : 'Escuchar'} icon={speaking ? 'stop-circle-outline' : 'volume-high-outline'}
-          tone="plain" onPress={() => speaking ? Speech.stop() : readAloud(answer.text)} />
-      </View>
-      {answer.action && <Action label={{ forecast: 'Ver pronóstico', alerts: 'Ver alertas', guide: 'Ver guía de prevención' }[answer.action]}
-        onPress={openResult} icon="arrow-forward" tone="outline" />}
+      {loading ? <View style={[s.row, styles.answer]}>
+        <ActivityIndicator color={colors.aqua} size="small" accessibilityLabel="Consultando asistente" />
+        <Text style={s.small}>Consultando…</Text>
+      </View> : answer && <>
+        <Text accessibilityLiveRegion="polite" style={[s.text, styles.answer]}>{answer.text}</Text>
+        <View style={{ alignSelf: 'center' }}>
+          <Action label={speaking ? 'Detener' : 'Escuchar'} icon={speaking ? 'stop-circle-outline' : 'volume-high-outline'}
+            tone="plain" onPress={() => speaking ? Speech.stop() : readAloud(answer.text)} />
+        </View>
+        {answer.action && <Action label={{ forecast: 'Ver pronóstico', alerts: 'Ver alertas', guide: 'Ver guía de prevención' }[answer.action]}
+          onPress={openResult} icon="arrow-forward" tone="outline" />}
+      </>}
     </> : <Text style={[s.heading, { textAlign: 'center' }]}>¿En qué te puedo ayudar?</Text>}
     <Wave active={listening || speaking} />
     <View style={styles.controls}>
@@ -222,14 +271,14 @@ function Conversation() {
     {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[s.small, { color: colors.amber }]}>{error}</Text>}
     <View style={s.row}>
       <TextInput ref={input} style={[s.input, { flex: 1 }]} value={draft} onChangeText={setDraft} returnKeyType="send"
-        onSubmitEditing={() => submit(draft)} placeholder="Escribe tu pregunta" maxLength={240}
+        onSubmitEditing={() => void submit(draft)} placeholder="Escribe tu pregunta" maxLength={240}
         accessibilityLabel="Pregunta" placeholderTextColor={colors.muted} />
       <Pressable accessibilityRole="button" accessibilityLabel="Enviar" accessibilityState={{ disabled: !canSend }}
-        disabled={!canSend} onPress={() => submit(draft)} style={[styles.send, !canSend && { opacity: 0.45 }]}>
+        disabled={!canSend} onPress={() => void submit(draft)} style={[styles.send, !canSend && { opacity: 0.45 }]}>
         <Icon name="send" color={colors.dark} size={20} />
       </Pressable>
     </View>
-    {suggestions.map(item => <Action key={item} label={item} tone="plain" onPress={() => submit(item)} />)}
+    {suggestions.map(item => <Action key={item} label={item} tone="plain" onPress={() => void submit(item)} />)}
   </View>;
 }
 

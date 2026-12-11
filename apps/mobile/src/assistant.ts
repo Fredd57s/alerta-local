@@ -1,12 +1,8 @@
-import type { Forecast, ForecastHour, Hazard } from '@alerta/contracts';
+import type { AssistantAnswer, Forecast, ForecastHour, Hazard } from '@alerta/contracts';
 import { guides, supplies } from './guides';
 import { localTime } from './weather';
 
-export interface Answer {
-  text: string;
-  action?: 'forecast' | 'alerts' | 'guide';
-  hazard?: Hazard;
-}
+export type Answer = AssistantAnswer;
 
 type ParsedHour =
   | { status: 'none' }

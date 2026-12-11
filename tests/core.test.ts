@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { findPlaces } from '../apps/api/src/locations';
 import { coordinate, normalizeForecast } from '../apps/api/src/forecast';
 import { validateBulletin } from '../apps/api/src/alerts';
+import {
+  AssistantService,
+  buildAssistantContext,
+  parseAssistantOutput,
+  validateAssistantRequest,
+} from '../apps/api/src/assistant';
 import { answerQuestion } from '../apps/mobile/src/assistant';
 import { simulatedForecast } from '../apps/mobile/src/weather';
 
@@ -101,4 +107,87 @@ test('el asistente reconoce variantes del español ecuatoriano', () => {
   assert.equal(ask('Se creció la quebrada cerca de mi casa').hazard, 'flood');
   assert.match(ask('¿Qué pongo en la maleta de emergencia?').text, /Agua potable/);
   assert.match(ask('¿Cómo llamo al ECU 911?').text, /9-1-1/);
+});
+
+test('el endpoint del asistente valida entradas, contexto y salida estructurada de la IA', () => {
+  const valid = validateAssistantRequest({
+    question: '¿Lloverá a las 16:00?',
+    latitude: -2.8974,
+    longitude: -79.0045,
+    canton: '0101',
+    simulation: false,
+    history: [{ question: '¿Lloverá hoy?', answer: 'A las 16:00 hay un 70 %.' }],
+  });
+  assert.equal(valid.canton, '0101');
+  assert.equal(valid.history?.length, 1);
+
+  assert.throws(() => validateAssistantRequest({ question: '   ', latitude: 0, longitude: 0, canton: null, simulation: false }));
+  assert.throws(() => validateAssistantRequest({ question: 'a'.repeat(241), latitude: 0, longitude: 0, canton: null, simulation: false }));
+  assert.throws(() => validateAssistantRequest({ question: '¿Llueve?', latitude: 95, longitude: 0, canton: null, simulation: false }));
+  assert.throws(() => validateAssistantRequest({ question: '¿Llueve?', latitude: 0, longitude: 0, canton: '9999', simulation: false }));
+
+  const data = simulatedForecast();
+  const context = buildAssistantContext({
+    placeLabel: 'tu ubicación actual',
+    canton: null,
+    forecast: data,
+    feed: null,
+    simulation: false,
+    now: data.fetchedAt,
+  });
+  assert.match(context, /localidad_activa: tu ubicación actual/);
+  assert.match(context, /hoy 16:00–17:00 \| lluvia: 70 % \| precipitacion: 6\.2 mm/);
+  assert.doesNotMatch(context, /-2\.897/);
+
+  assert.deepEqual(
+    parseAssistantOutput('{"text":"En Cuenca a las 16:00 hay 70 %.","action":"forecast"}', false),
+    { text: 'En Cuenca a las 16:00 hay 70 %.', action: 'forecast' },
+  );
+  assert.deepEqual(
+    parseAssistantOutput('{"text":"A las 16:00 hay 70 %.","action":"forecast","hazard":"rain"}', true),
+    { text: 'Simulación. A las 16:00 hay 70 %.', action: 'forecast' },
+  );
+  assert.equal(parseAssistantOutput('{"text":"Visita https://sitio-ajeno.example.com","action":"alerts"}', false), null);
+  assert.equal(parseAssistantOutput('{"text":"Hola","action":"otra"}', false), null);
+  assert.equal(parseAssistantOutput('texto sin json', false), null);
+});
+
+test('el servicio de IA degrada a unavailable sin API key y valida respuestas de Gemini', async () => {
+  const weather = { get: async () => simulatedForecast() } as never;
+  const alerts = { get: async () => ({ status: 'manual' as const, bulletins: [] }) } as never;
+  const service = new AssistantService(weather, alerts);
+  const sampleBody = { question: '¿Lloverá a las 16:00?', latitude: -2.897, longitude: -79.005, canton: '0101', simulation: true };
+
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousFetch = globalThis.fetch;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    assert.deepEqual(await service.ask(sampleBody), { status: 'unavailable' });
+
+    process.env.GEMINI_API_KEY = 'test-key';
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{"text":"A las 16:00 hay 70 % de lluvia.","action":"forecast"}' }] } }],
+      }),
+    })) as typeof fetch;
+
+    const ok = await service.ask(sampleBody, 'test-ip');
+    assert.deepEqual(ok, {
+      status: 'ai',
+      answer: { text: 'Simulación. A las 16:00 hay 70 % de lluvia.', action: 'forecast' },
+    });
+
+    globalThis.fetch = (async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{"text":"Mira https://externo.example.org"}' }] } }],
+      }),
+    })) as typeof fetch;
+    assert.deepEqual(await service.ask(sampleBody, 'test-ip'), { status: 'unavailable' });
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  }
 });

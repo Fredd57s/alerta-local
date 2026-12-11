@@ -39,3 +39,27 @@ export interface AlertFeed {
   status: 'unavailable' | 'manual';
   bulletins: Bulletin[];
 }
+
+export type AssistantAction = 'forecast' | 'alerts' | 'guide';
+
+export interface AssistantAnswer {
+  text: string;
+  action?: AssistantAction;
+  hazard?: Hazard;
+}
+
+export interface AssistantTurn {
+  question: string;
+  answer: string;
+}
+
+export interface AssistantRequest extends Coordinates {
+  question: string;
+  canton: string | null;
+  simulation: boolean;
+  history?: AssistantTurn[];
+}
+
+export type AssistantResponse =
+  | { status: 'ai'; answer: AssistantAnswer }
+  | { status: 'unavailable' };
