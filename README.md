@@ -23,7 +23,9 @@ En Windows, si Node muestra `UNABLE_TO_VERIFY_LEAF_SIGNATURE` y el navegador sí
 
 ## Android Studio
 
-Instala Android Studio, el SDK de Android 36, Platform Tools, Build Tools, un JDK compatible con Gradle 8.14 y un dispositivo virtual. Para React Native 0.81 se recomienda JDK 17. Configura `ANDROID_HOME` y añade `platform-tools` al PATH. La primera compilación puede descargar Gradle, CMake y NDK.
+Instala Android Studio, el SDK de Android 36, Platform Tools, Build Tools 36.0.0, CMake 3.22.1, NDK 27.1.12297006 y un dispositivo virtual. Para React Native 0.81 se recomienda JDK 17. Configura `ANDROID_HOME` y añade `platform-tools` al PATH. La primera compilación descarga Gradle y las dependencias de Android.
+
+Si aparece `NDK not configured`, abre **SDK Manager → SDK Tools → Show Package Details → NDK (Side by side)** y comprueba la versión. Si tu equipo ya tiene el NDK 28.2.13676358, puedes seleccionarlo en la terminal de PowerShell con `$env:ORG_GRADLE_PROJECT_ndkVersion="28.2.13676358"` antes de ejecutar `npm run android`. Este ajuste dura solo durante esa sesión.
 
 - En **Device Manager** inicia un emulador. Deja la API en ejecución y ejecuta `npm run android` desde la raíz. Expo genera el proyecto nativo, instala la compilación de desarrollo e inicia Metro. Puedes abrir `apps/mobile/android` en Android Studio después de generarlo.
 - Para continuar con la compilación ya instalada, usa `npm run mobile` y pulsa **a**. Recompila al cambiar plugins o dependencias nativas. El módulo de reconocimiento de voz requiere esta compilación de desarrollo.
