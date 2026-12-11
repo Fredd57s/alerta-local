@@ -7,16 +7,38 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum BulletinHistoryOperation {
+  CREATE
+  UPDATE
+  CANCEL
+}
+
 model Bulletin {
-  id        String   @id
-  canton    String
-  title     String
-  hazard    String
-  source    String
-  url       String
-  startsAt  DateTime @db.Timestamptz(3)
-  endsAt    DateTime @db.Timestamptz(3)
-  checkedAt DateTime @db.Timestamptz(3)
+  id                 String           @id
+  canton             String
+  title              String
+  hazard             String
+  source             String
+  url                String
+  startsAt           DateTime         @db.Timestamptz(3)
+  endsAt             DateTime         @db.Timestamptz(3)
+  checkedAt          DateTime         @db.Timestamptz(3)
+  cancelledAt        DateTime?        @db.Timestamptz(3)
+  cancellationReason String?
+  history            BulletinHistory[]
 
   @@index([canton, endsAt])
+}
+
+model BulletinHistory {
+  id         String                   @id @default(cuid())
+  bulletinId String
+  operation  BulletinHistoryOperation
+  occurredAt DateTime                 @default(now()) @db.Timestamptz(3)
+  reason     String?
+  oldData    Json?
+  newData    Json?
+  bulletin   Bulletin                 @relation(fields: [bulletinId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([bulletinId, occurredAt])
 }
